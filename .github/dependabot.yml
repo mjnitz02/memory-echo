@@ -30,3 +30,13 @@ updates:
     multi-ecosystem-group: "dependencies"
     cooldown:
       default-days: 7
+
+  # Tooling only: Task and prek, pinned in uv.lock (see pyproject.toml).
+  # SwiftLint, SwiftFormat and gitleaks are pinned in Taskfile.yml, which
+  # Dependabot can't read; bump those by hand.
+  - package-ecosystem: "uv"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "dependencies"
+    cooldown:
+      default-days: 7

@@ -47,8 +47,13 @@ jobs:
             sudo xcodebuild -downloadPlatform iOS
           fi
 
+      # Task is pinned in uv.lock, so `uv run` uses the locked version.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
       - name: Run unit tests
-        run: make test-unit
+        run: uv run --locked task test-unit
 
   # UI tests are slower / flakier, so they run in their own job and don't
   # block the unit gate. They're too slow to run on every PR push, so they're
@@ -75,8 +80,13 @@ jobs:
             sudo xcodebuild -downloadPlatform iOS
           fi
 
+      # Task is pinned in uv.lock, so `uv run` uses the locked version.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
       # UI_TEST_ITERATIONS opts this run into xcodebuild's retry-on-failure (see
-      # the Makefile): a flaky simulator launch gets a second attempt instead of
+      # Taskfile.yml): a flaky simulator launch gets a second attempt instead of
       # failing the merge, while a real regression still fails both.
       - name: Run UI tests
-        run: make test-ui UI_TEST_ITERATIONS=2
+        run: uv run --locked task test-ui UI_TEST_ITERATIONS=2

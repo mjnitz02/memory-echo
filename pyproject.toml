@@ -1,0 +1,27 @@
+# Not a Python project. uv is here only to pin the repo's command-line tooling
+# in uv.lock, the same way the other repos pin it, so `uv run task <name>` runs
+# the same Task and prek versions locally and in CI, and Dependabot bumps them.
+#
+# SwiftLint, SwiftFormat and gitleaks are not on PyPI. Their versions are pinned
+# in Taskfile.yml instead, which downloads them into .tools/.
+
+# uv needs a [project] table to lock. `package = false` below means nothing is
+# ever built or installed from it.
+[project]
+name = "memory-echo-tooling"
+version = "0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    # Task (taskfile.dev), the repo's command runner. A floor pin: Taskfile v3 is
+    # stable, so a routine Dependabot bump is safe.
+    "go-task-bin>=3.55.0",
+    # prek, not pre-commit: a single Rust binary that reads the same
+    # .pre-commit-config.yaml, with no virtualenv chain in the lock.
+    "prek>=0.6.1",
+]
+
+[tool.uv]
+package = false

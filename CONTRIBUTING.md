@@ -20,21 +20,21 @@ These override "nice to have." See [`docs/PLAN.md`](docs/PLAN.md) for the full r
 
 ## Development
 
-Everything runs through the `Makefile` (see [`README.md`](README.md) for the full list):
+Everything runs through [Task](https://taskfile.dev) (see [`README.md`](README.md) for the full list):
 
 ```sh
-make install-tools   # SwiftLint + SwiftFormat + gitleaks
-make install-hooks   # pre-commit hook (lint + format-check + secret scan)
+task install              # Task, prek and the pinned lint tools (needs uv)
+task pre-commit-install   # git hooks: lint, format and secret scan on commit
 
-make test-unit       # the CI gate
-make lint            # SwiftLint (strict)
-make format          # apply formatting
+task test-unit            # the CI gate
+task lint                 # SwiftLint + SwiftFormat, rewriting files
+task check                # what the CI lint job runs
 ```
 
 ## Before you open a PR
 
-- `make test-unit` passes.
-- `make lint` and `make format-check` pass (the pre-commit hook covers this).
+- `task test-unit` passes.
+- `task check` passes (the pre-commit hook covers most of it).
 - Keep changes focused; match the style of the surrounding code.
 - Fill in the PR template.
 

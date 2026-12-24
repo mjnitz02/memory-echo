@@ -70,8 +70,13 @@ jobs:
           languages: swift
           build-mode: manual
 
+      # Task is pinned in uv.lock, so `uv run` uses the locked version.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
       - name: Build for analysis
-        run: make build
+        run: uv run --locked task build
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

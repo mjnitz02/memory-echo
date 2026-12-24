@@ -43,8 +43,8 @@ public enum MemoryEchoStore {
     /// survives app deletion, which is what makes a reinstall restore itself.
     ///
     /// The CloudKit ENVIRONMENT is chosen by how the build is signed, not here:
-    /// development-signed builds (`make deploy`) talk to the Development
-    /// database, distribution-signed ones (`make testflight`) to Production.
+    /// development-signed builds (`task deploy`) talk to the Development
+    /// database, distribution-signed ones (`task testflight`) to Production.
     /// They're separate stores, so data does not cross between them, and the
     /// schema must be promoted to Production before a TestFlight build can sync.
     ///

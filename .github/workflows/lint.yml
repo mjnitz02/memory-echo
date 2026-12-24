@@ -18,18 +18,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
-# Pinned tool versions — the source of truth for local installs too, so bump
-# these and `make install-tools` together. Unpinned `brew install` used to land
-# here, which meant an upstream release could turn a new rule on by default and
-# fail a PR that changed nothing (0.62.0's wrapIfStatementBodies did exactly
-# that). Renovate/Dependabot won't touch these; bump them by hand.
-env:
-  SWIFTFORMAT_VERSION: 0.62.1
-  SWIFTLINT_VERSION: 0.65.0
-  GITLEAKS_VERSION: 8.30.1
-
 jobs:
   lint:
+    # This name is a required check in the `main` ruleset. Renaming the job
+    # means changing the ruleset in the same PR, or every PR waits forever.
     name: SwiftLint + SwiftFormat
     runs-on: macos-latest
     steps:
@@ -38,39 +30,20 @@ jobs:
           # gitleaks scans history, not just the working tree.
           fetch-depth: 0
 
-      # Official release binaries rather than Homebrew: brew only ever installs
-      # current stable, so it can't be pinned. Both zips hold the executable at
-      # the archive root.
-      - name: Install pinned tools
-        run: |
-          set -euo pipefail
-          tools="$RUNNER_TEMP/tools"
-          mkdir -p "$tools"
-          curl -fsSL -o "$RUNNER_TEMP/swiftformat.zip" \
-            "https://github.com/nicklockwood/SwiftFormat/releases/download/$SWIFTFORMAT_VERSION/swiftformat.zip"
-          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
-            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/portable_swiftlint.zip"
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
-          unzip -qo "$RUNNER_TEMP/swiftformat.zip" -d "$tools"
-          unzip -qo "$RUNNER_TEMP/swiftlint.zip" -d "$tools"
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$tools" gitleaks
-          chmod +x "$tools/swiftformat" "$tools/swiftlint" "$tools/gitleaks"
-          echo "$tools" >> "$GITHUB_PATH"
+      # Task and prek are pinned in uv.lock. SwiftLint, SwiftFormat and gitleaks
+      # are pinned in Taskfile.yml, which downloads the release binaries, so
+      # this job runs exactly what `task check` runs locally.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked task tools
 
       # Printed so a version-drift failure is obvious in the log instead of
       # looking like the code regressed.
       - name: Report tool versions
-        run: |
-          swiftformat --version
-          swiftlint version
-          gitleaks version
+        run: cat .tools/versions
 
-      - name: Check formatting
-        run: make format-check
-
-      - name: Lint
-        run: make lint
-
-      - name: Scan for leaked secrets
-        run: make secrets-scan
+      # Every pre-commit hook over the whole tree (a hook that would rewrite a
+      # file fails the run), then gitleaks over the full history.
+      - run: uv run --locked task check
