@@ -97,28 +97,36 @@ open MemoryEcho.xcodeproj      # or build from the command line below
 
 ## Development
 
-All common tasks run through the `Makefile`, so local and CI behave identically.
-Run `make` to see every target.
+All common tasks run through [Task](https://taskfile.dev) (`Taskfile.yml`), and CI
+calls the same tasks, so local and CI behave identically. Run `task` to see them all.
+
+Requirements: [uv](https://docs.astral.sh/uv/). It pins Task and the
+[prek](https://prek.j178.dev/) hook runner in `uv.lock`, so `uv run task <name>`
+always works; `uv tool install go-task-bin` puts a bare `task` on your PATH.
+SwiftLint, SwiftFormat and gitleaks are pinned in `Taskfile.yml` and downloaded
+into `.tools/` on first use, so there is nothing to install from Homebrew.
 
 ```sh
-make install-tools   # SwiftLint + SwiftFormat + gitleaks (Homebrew)
-make install-hooks   # enable the pre-commit hook (lint + format-check + secret scan)
+task install              # Task, prek and the pinned lint tools
+task pre-commit-install   # git hooks: lint, format and secret scan on commit
+cp .env.example .env      # DEVICE_ID and the App Store Connect key, for deploy/testflight
 
-make build           # build the app + widget for the simulator
-make test-unit       # run the Swift Testing unit suite (the CI gate)
-make test-ui         # run the XCUITest UI tests
-make lint            # SwiftLint (strict)
-make format          # rewrite sources with SwiftFormat
-make format-check    # verify formatting without rewriting
-make secrets         # scan staged changes for leaked secrets (gitleaks)
-make secrets-scan    # scan full repo history for leaked secrets
+task build                # build the app + widget for the simulator
+task test-unit            # run the Swift Testing unit suite (the CI gate)
+task test-ui              # run the XCUITest UI tests
+task lint                 # SwiftLint --fix, then SwiftFormat (rewrites files)
+task test-lint            # check lint and formatting without rewriting
+task pre-commit           # every git hook over every file
+task check                # what the CI lint job runs: every hook + full-history secret scan
+task deploy               # build + install to the iPhone
+task testflight           # archive + upload to App Store Connect
 ```
 
-Override the simulator with e.g. `make test-unit SIMULATOR_NAME="iPhone 16"`.
+Override the simulator with e.g. `task test-unit SIMULATOR_NAME="iPhone 16"`.
 
 ### CI
 
-- **Lint** (`.github/workflows/lint.yml`) — SwiftLint + SwiftFormat on every push/PR.
+- **Lint** (`.github/workflows/lint.yml`): `task check` on every push/PR.
 - **Test** (`.github/workflows/test.yml`) — unit tests gate every push/PR; the UI-test
   job is present but skipped for now (flip `if: false` → `true` to enable).
 

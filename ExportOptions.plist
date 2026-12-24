@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Used by `make testflight`. See the Makefile for the surrounding flow. -->
+	<!-- Used by `task testflight`. See Taskfile.yml for the surrounding flow. -->
 	<key>method</key>
 	<string>app-store-connect</string>
 
@@ -31,7 +31,7 @@
 	<true/>
 
 	<!-- Xcode would otherwise silently pick its own build number, overriding
-	     the git-derived CURRENT_PROJECT_VERSION the Makefile passes in. -->
+	     the git-derived CURRENT_PROJECT_VERSION that `task archive` passes in. -->
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
 </dict>

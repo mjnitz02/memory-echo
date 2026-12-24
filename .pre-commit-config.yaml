@@ -1,0 +1,66 @@
+---
+# Run by prek (https://prek.j178.dev/), a Rust drop-in for pre-commit that reads
+# this file unchanged. `task pre-commit-install` installs the hooks once per
+# checkout; `task pre-commit` runs every hook against the whole tree, and CI's
+# lint job runs that through `task check`. Tests are not a hook: they run in CI
+# and by hand.
+repos:
+  # prek runs these with its own built-in Rust implementations rather than
+  # cloning the repo and building a Python environment for them.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: check-added-large-files
+      - id: check-toml
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  # Validate Taskfile.yml against Task's own JSON schema, so a misspelled key or
+  # a wrong type fails here rather than at run time.
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.39.0
+    hooks:
+      - id: check-taskfile
+
+  # These invoke tasks that operate on the whole tree, so filenames must not be
+  # appended: `task lint-check Foo.swift` would have Task treat Foo.swift as a
+  # second task name. Each task runs the tool version pinned in Taskfile.yml,
+  # downloading it first if .tools/ is missing or stale, so a local pass matches CI.
+  #
+  # The `files`/`types` filters decide whether a hook runs at all: it runs once,
+  # over the whole tree, when any staged file matches.
+  - repo: local
+    hooks:
+      # The gitleaks binary pinned in Taskfile.yml, rather than gitleaks' own
+      # hook repo, so the staged scan and CI's history scan are one version.
+      - id: secrets
+        name: Scan staged changes for secrets with gitleaks
+        entry: uv run task secrets
+        language: system
+        pass_filenames: false
+        always_run: true
+      # Fix before format: a lint fix can leave code to reformat.
+      - id: lint-check
+        name: Check code for lint errors with SwiftLint
+        entry: uv run task lint-check
+        language: system
+        pass_filenames: false
+        # .swiftlint.yml carries the rule selection, so a change there re-lints.
+        files: (\.swift|^\.swiftlint\.yml)$
+      - id: lint-format
+        name: Check codestyle format with SwiftFormat
+        entry: uv run task lint-format
+        language: system
+        pass_filenames: false
+        files: (\.swift|^\.swiftformat)$
+      - id: uv-lock
+        name: uv.lock matches pyproject.toml
+        entry: uv lock --check
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock)$

@@ -1,0 +1,369 @@
+---
+# Task runner for local development and CI (https://taskfile.dev).
+# `task` with no arguments lists everything. CI calls these same tasks, so
+# `task <name>` behaves the same locally and in GitHub Actions.
+#
+# Task and prek are pinned in uv.lock (see pyproject.toml), so `uv run task <name>`
+# always runs the locked version. `uv tool install go-task-bin` puts a bare `task`
+# on your PATH for day-to-day use.
+#
+# Per-machine settings (DEVICE_ID, the App Store Connect key) live in .env, which
+# is gitignored. Copy .env.example to .env and fill it in. CI doesn't need it.
+# Tasks read them as {{.VAR}}, never $VAR: a CLI `VAR=...` overrides .env for the
+# template but not for the shell, so mixing the two can check one value and use
+# another. Exported shell variables don't override .env at all.
+#
+# Override a variable on the command line, e.g.
+#   task test-unit SIMULATOR_NAME="iPhone 16"
+version: '3'
+
+set: [errexit, nounset, pipefail]
+
+dotenv: [.env]
+
+vars:
+  PROJECT: MemoryEcho.xcodeproj
+  SCHEME: MemoryEcho
+  APP_NAME: MemoryEcho
+  UNIT_TARGET: MemoryEchoTests
+  UI_TARGET: MemoryEchoUITests
+
+  # Pinned lint tools. `task tools` downloads the official release binaries into
+  # .tools/bin, and every task calls them from there, so local runs and CI use the
+  # same versions. Homebrew can't pin, and an unpinned upgrade once turned a new
+  # SwiftFormat rule on by default and failed a PR that changed nothing.
+  # Dependabot won't touch these; bump them by hand. The next lint run after a
+  # bump downloads the new version on its own.
+  SWIFTFORMAT_VERSION: 0.62.1
+  SWIFTLINT_VERSION: 0.65.0
+  GITLEAKS_VERSION: 8.30.1
+  # Called by full path: Task looks commands up on the PATH it started with, so
+  # adding .tools/bin to PATH in `env:` would not change which binary runs.
+  BIN: '{{.ROOT_DIR}}/.tools/bin'
+
+  # Simulator destination. arch=arm64 pins the native slice so xcodebuild doesn't
+  # warn about matching two slices of the same simulator.
+  SIMULATOR_NAME: '{{.SIMULATOR_NAME | default "iPhone 17"}}'
+  DESTINATION: '{{.DESTINATION | default (printf "platform=iOS Simulator,name=%s,arch=arm64" .SIMULATOR_NAME)}}'
+
+  # XCUITests drive a booted simulator, so a single failure is as often the
+  # runner having a bad minute as a real regression. Setting this re-runs only
+  # the failed tests and passes if the retry passes; a genuinely broken test
+  # still fails every attempt. Empty by default so a local run reports the first
+  # failure straight away. CI opts in.
+  UI_TEST_ITERATIONS: '{{.UI_TEST_ITERATIONS | default ""}}'
+
+  # On-device builds (deploy, ipa).
+  DEVICE_CONFIG: Debug
+  DEVICE_DERIVED: build/device
+  DEVICE_APP: '{{.DEVICE_DERIVED}}/Build/Products/{{.DEVICE_CONFIG}}-iphoneos/{{.APP_NAME}}.app'
+
+  # TestFlight.
+  ARCHIVE_CONFIG: Release
+  ARCHIVE_PATH: build/{{.APP_NAME}}.xcarchive
+
+  # Pretty-print xcodebuild output when xcbeautify is installed; otherwise raw.
+  PRETTY:
+    sh: command -v xcbeautify >/dev/null 2>&1 && echo xcbeautify || echo cat
+
+tasks:
+  default:
+    desc: List every task
+    silent: true
+    cmds:
+      - '{{.TASK_EXE}} --list --sort none'
+
+  # ---- Setup ----
+
+  install:
+    desc: Install the pinned tooling (Task, prek, SwiftLint, SwiftFormat, gitleaks)
+    cmds:
+      - uv sync --locked
+      - task: tools
+
+  # Skipped when .tools/ already holds exactly the pinned versions. Both zips
+  # hold the executable at the archive root.
+  tools:
+    desc: Download the pinned SwiftLint, SwiftFormat and gitleaks into .tools/bin
+    vars:
+      STAMP: swiftformat {{.SWIFTFORMAT_VERSION}} swiftlint {{.SWIFTLINT_VERSION}} gitleaks {{.GITLEAKS_VERSION}}
+    status:
+      - test "$(cat .tools/versions 2>/dev/null)" = "{{.STAMP}}"
+    cmds:
+      - rm -rf .tools && mkdir -p .tools/bin .tools/dl
+      - >-
+        curl -fsSL -o .tools/dl/swiftformat.zip
+        https://github.com/nicklockwood/SwiftFormat/releases/download/{{.SWIFTFORMAT_VERSION}}/swiftformat.zip
+      - >-
+        curl -fsSL -o .tools/dl/swiftlint.zip
+        https://github.com/realm/SwiftLint/releases/download/{{.SWIFTLINT_VERSION}}/portable_swiftlint.zip
+      - >-
+        curl -fsSL -o .tools/dl/gitleaks.tar.gz
+        https://github.com/gitleaks/gitleaks/releases/download/v{{.GITLEAKS_VERSION}}/gitleaks_{{.GITLEAKS_VERSION}}_darwin_arm64.tar.gz
+      - unzip -qo .tools/dl/swiftformat.zip swiftformat -d .tools/bin
+      - unzip -qo .tools/dl/swiftlint.zip swiftlint -d .tools/bin
+      - tar -xzf .tools/dl/gitleaks.tar.gz -C .tools/bin gitleaks
+      - chmod +x .tools/bin/*
+      - rm -rf .tools/dl
+      - echo "{{.STAMP}}" > .tools/versions
+
+  # With a recent git, prek registers a config-based hook (hook.* entries in
+  # .git/config) rather than writing a script, so it runs whatever
+  # core.hooksPath says. The unset only clears the stale pointer the old
+  # .githooks/ setup left behind. --force replaces any hook script prek would
+  # otherwise keep chaining to.
+  pre-commit-install:
+    desc: Install the git pre-commit hooks (prek)
+    cmds:
+      - git config --unset core.hooksPath || true
+      - uv run prek install --force
+
+  pre-commit:
+    desc: Run every pre-commit hook against all files, not just staged ones
+    cmds:
+      - uv run prek run --all-files
+
+  # ---- Linting ----
+
+  lint-format:
+    desc: Format Swift sources with SwiftFormat
+    deps: [tools]
+    cmds:
+      - '{{.BIN}}/swiftformat .'
+
+  # --fix applies SwiftLint's correctable rules, then --strict reports what is
+  # left, with warnings failing.
+  lint-check:
+    desc: Run SwiftLint, auto-fixing what it can (strict)
+    deps: [tools]
+    cmds:
+      - '{{.BIN}}/swiftlint lint --fix --quiet'
+      - '{{.BIN}}/swiftlint lint --strict --quiet'
+
+  # Sequential on purpose: `deps:` would run these in parallel, and two tools
+  # rewriting the same files at once is a race.
+  lint:
+    desc: Run all linters and auto-fix issues
+    cmds:
+      - task: lint-check
+      - task: lint-format
+
+  test-lint:
+    desc: Check formatting and lint without modifying files
+    deps: [tools]
+    cmds:
+      - '{{.BIN}}/swiftformat --lint .'
+      - '{{.BIN}}/swiftlint lint --strict --quiet'
+
+  # Staged changes only; run by the pre-commit hook.
+  secrets:
+    desc: Scan staged changes for leaked secrets (gitleaks)
+    deps: [tools]
+    cmds:
+      - '{{.BIN}}/gitleaks git --pre-commit --staged --config .gitleaks.toml --redact --no-banner -v'
+
+  secrets-scan:
+    desc: Scan the full git history for leaked secrets (gitleaks)
+    deps: [tools]
+    cmds:
+      - '{{.BIN}}/gitleaks git --config .gitleaks.toml --redact --no-banner -v'
+
+  # Every hook in check mode over the whole tree (a hook that rewrites a file
+  # fails the run), then the history scan. CI's lint job runs exactly this.
+  check:
+    desc: What the CI lint job runs
+    cmds:
+      - task: pre-commit
+      - task: secrets-scan
+
+  # ---- Build and test ----
+
+  build:
+    desc: Build the app + widget for the simulator
+    cmds:
+      - >-
+        xcodebuild build
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -destination '{{.DESTINATION}}'
+        | {{.PRETTY}}
+
+  test-unit:
+    desc: Run the Swift Testing unit tests (the CI gate)
+    aliases: [test]
+    cmds:
+      - >-
+        xcodebuild test
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -destination '{{.DESTINATION}}'
+        -only-testing:{{.UNIT_TARGET}}
+        | {{.PRETTY}}
+
+  test-ui:
+    desc: Run the XCUITest UI tests (slower, separate CI job)
+    vars:
+      RETRY: '{{if .UI_TEST_ITERATIONS}}-retry-tests-on-failure -test-iterations {{.UI_TEST_ITERATIONS}}{{end}}'
+    cmds:
+      - >-
+        xcodebuild test
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -destination '{{.DESTINATION}}'
+        -only-testing:{{.UI_TARGET}}
+        {{.RETRY}}
+        | {{.PRETTY}}
+
+  test-all:
+    desc: Run unit + UI tests together
+    cmds:
+      - >-
+        xcodebuild test
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -destination '{{.DESTINATION}}'
+        | {{.PRETTY}}
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - xcodebuild clean -project {{.PROJECT}} -scheme {{.SCHEME}}
+      - rm -rf .build MemoryEchoCore/.build build
+
+  # ---- Device and distribution ----
+
+  # Paid Apple Developer Program membership. Profiles are good for a year, so
+  # this is only needed when you want new code on the phone, plugged in or
+  # paired over Wi-Fi. DEVICE_ID comes from `xcrun devicectl list devices`.
+  deploy:
+    desc: Build + install to the iPhone over cable/Wi-Fi
+    vars:
+      DEVICE_ID: '{{.DEVICE_ID | default ""}}'
+    cmds:
+      - |
+        if [ -z "{{.DEVICE_ID}}" ]; then
+          echo "DEVICE_ID is unset. Set it in .env (copy .env.example), or pass DEVICE_ID=..." >&2
+          echo "Find it with: xcrun devicectl list devices" >&2
+          exit 1
+        fi
+      - >-
+        xcodebuild build
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -configuration {{.DEVICE_CONFIG}}
+        -destination 'generic/platform=iOS'
+        -allowProvisioningUpdates
+        -derivedDataPath {{.DEVICE_DERIVED}}
+        | {{.PRETTY}}
+      - task: _check-appintents
+        vars: {APP: '{{.DEVICE_APP}}'}
+      - xcrun devicectl device install app --device "{{.DEVICE_ID}}" "{{.DEVICE_APP}}"
+      - echo "Installed {{.APP_NAME}}."
+
+  ipa:
+    desc: Package an unsigned .ipa for SideStore/AltStore (which auto-refreshes)
+    cmds:
+      - >-
+        xcodebuild build
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -configuration {{.DEVICE_CONFIG}}
+        -destination 'generic/platform=iOS'
+        CODE_SIGNING_ALLOWED=NO
+        -derivedDataPath {{.DEVICE_DERIVED}}
+        | {{.PRETTY}}
+      - rm -rf build/ipa && mkdir -p build/ipa/Payload
+      - cp -R "{{.DEVICE_APP}}" build/ipa/Payload/
+      - cd build/ipa && zip -qry ../{{.APP_NAME}}.ipa Payload
+      - echo "Wrote build/{{.APP_NAME}}.ipa. Import it into SideStore/AltStore once."
+
+  # `archive` and `testflight` deliberately omit -allowProvisioningUpdates. That
+  # flag lets xcodebuild mint signing assets on the Apple Developer account,
+  # including distribution certificates, which are capped per account. The cert
+  # and the App Store profiles are provisioned by hand instead, so this
+  # automation can only ever consume credentials, never create them. The cost is
+  # that an expired profile fails the build rather than silently renewing:
+  # re-download it from the portal (or archive once through Xcode) and the CLI
+  # path works again.
+  archive:
+    desc: Build a Release .xcarchive (upload with `task testflight`)
+    vars:
+      # App Store Connect refuses a duplicate build number for a given
+      # MARKETING_VERSION. Deriving it from the commit count keeps it monotonic
+      # without hand-editing (and churning) the pbxproj on every release.
+      BUILD_NUMBER:
+        sh: git rev-list --count HEAD
+    cmds:
+      - >-
+        xcodebuild archive
+        -project {{.PROJECT}} -scheme {{.SCHEME}}
+        -configuration {{.ARCHIVE_CONFIG}}
+        -destination 'generic/platform=iOS'
+        -archivePath {{.ARCHIVE_PATH}}
+        CURRENT_PROJECT_VERSION={{.BUILD_NUMBER}}
+        | {{.PRETTY}}
+      - task: _check-appintents
+        vars: {APP: '{{.ARCHIVE_PATH}}/Products/Applications/{{.APP_NAME}}.app'}
+      - echo "Archived build {{.BUILD_NUMBER}} -> {{.ARCHIVE_PATH}}"
+
+  # Unlike `deploy` (Debug, development-signed, straight to the phone), this
+  # builds Release, signs for distribution, and goes through App Store Connect.
+  # Uploads take 5-15 minutes to process, and TestFlight builds expire after 90
+  # days. `deploy` stays the inner loop; this is for cable-free installs and
+  # stable checkpoints.
+  #
+  # The API key settings are checked before archiving, so a missing key fails
+  # in a second rather than after a full Release build. The .p8 lives outside
+  # the repo and downloads exactly once; if it's lost, revoke and reissue.
+  testflight:
+    desc: Archive + upload to App Store Connect for internal testing
+    vars:
+      ASC_KEY_ID: '{{.ASC_KEY_ID | default ""}}'
+      ASC_ISSUER_ID: '{{.ASC_ISSUER_ID | default ""}}'
+      ASC_KEY_PATH: '{{.ASC_KEY_PATH | default (printf "%s/.appstoreconnect/private_keys/AuthKey_%s.p8" .HOME .ASC_KEY_ID)}}'
+    cmds:
+      - |
+        if [ -z "{{.ASC_KEY_ID}}" ]; then
+          echo "ASC_KEY_ID is unset. Set it in .env: the 10-character code in the key filename (AuthKey_XXXXXXXXXX.p8)." >&2
+          exit 1
+        fi
+        if [ -z "{{.ASC_ISSUER_ID}}" ]; then
+          echo "ASC_ISSUER_ID is unset. Set it in .env: it's at the top of App Store Connect > Users and Access > Integrations > App Store Connect API." >&2
+          exit 1
+        fi
+        if [ ! -f "{{.ASC_KEY_PATH}}" ]; then
+          echo "No API key at {{.ASC_KEY_PATH}}. The .p8 downloads only once; if it's gone, revoke the key in App Store Connect and issue a new one." >&2
+          exit 1
+        fi
+      - task: archive
+      - >-
+        xcodebuild -exportArchive
+        -archivePath {{.ARCHIVE_PATH}}
+        -exportOptionsPlist ExportOptions.plist
+        -exportPath build/export
+        -authenticationKeyPath "{{.ASC_KEY_PATH}}"
+        -authenticationKeyID "{{.ASC_KEY_ID}}"
+        -authenticationKeyIssuerID "{{.ASC_ISSUER_ID}}"
+        | {{.PRETTY}}
+      - >-
+        echo "Uploaded. Processing takes 5-15 min, then the build appears for the
+        Personal group in TestFlight."
+
+  # Xcode's App Intents metadata step is unreliable under incremental builds. On
+  # 2026-08-01 an app built into a long-lived build/device shipped WITHOUT
+  # Metadata.appintents: the step was skipped as up-to-date while its output was
+  # gone. The build succeeded, the install succeeded, and every App Shortcut
+  # (Action Button, Siri, Shortcuts app) silently vanished from the phone. The
+  # widget's copy was still there, which made it look app-specific rather than
+  # like a build problem. Nothing warns you, so check before shipping a bundle.
+  _check-appintents:
+    internal: true
+    silent: true
+    requires:
+      vars: [APP]
+    cmds:
+      - |
+        if [ ! -d "{{.APP}}/Metadata.appintents" ]; then
+          echo "" >&2
+          echo "ERROR: no Metadata.appintents in {{.APP}}" >&2
+          echo "App Shortcuts would silently disappear from the device." >&2
+          echo "This is stale incremental build state, not a code problem. Clear it:" >&2
+          echo "    rm -rf {{.DEVICE_DERIVED}} && task deploy" >&2
+          echo "" >&2
+          exit 1
+        fi
+        echo "Verified Metadata.appintents is present."

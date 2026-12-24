@@ -1,9 +1,16 @@
 # macOS
 .DS_Store
 
-# Make: per-machine overrides + on-device build output
-Makefile.local
+# Task: per-machine settings, pinned lint tools, on-device build output
+.env
+.tools/
 build/
+# Per-machine overrides from the old Makefile, superseded by .env. Kept ignored
+# so a leftover copy can't be committed by accident.
+Makefile.local
+
+# uv (tooling only, see pyproject.toml)
+.venv/
 
 # Xcode
 #
