@@ -138,6 +138,86 @@ struct BandTextEditing {
     var onSubmit: () -> Void
 }
 
+/// A band's title, in one of two sizes: full size when it fits on one line,
+/// otherwise a smaller size that wraps. Two fixed sizes rather than a sliding
+/// scale, so a list of bands stays even. Editable when `editing` is set, and
+/// styled identically either way so the capture preview matches the real row.
+struct BandTitle: View {
+    let text: String
+    let size: CGFloat
+    let compactSize: CGFloat
+    let weight: Font.Weight
+    var editing: BandTextEditing?
+
+    @State private var fieldWidth: CGFloat = 0
+    @State private var fullSizeTextWidth: CGFloat = 0
+
+    var body: some View {
+        Group {
+            if let editing {
+                field(editing)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    Text(text).font(font(size)).lineLimit(1)
+                    Text(text).font(font(compactSize))
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+    }
+
+    /// `ViewThatFits` would swap in a different field at the size change and
+    /// drop the keyboard, so the field stays put and only its font changes,
+    /// based on a hidden full-size copy of the text.
+    private func field(_ editing: BandTextEditing) -> some View {
+        let overflows = fieldWidth > 0 && fullSizeTextWidth > fieldWidth
+        return TextField(editing.placeholder, text: editing.text, axis: .vertical)
+            .focused(editing.focus)
+            .submitLabel(.done)
+            .onSubmit { editing.onSubmit() }
+            .font(font(overflows ? compactSize : size))
+            .tint(.white)
+            .onChange(of: editing.text.wrappedValue) { old, new in
+                let limited = MemoryText.limited(new)
+                if limited != new { editing.text.wrappedValue = limited }
+                // A wrapping field turns the Done key into a line break.
+                if new == old + "\n" { editing.onSubmit() }
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { fieldWidth = $0 }
+            .background(alignment: .leading) {
+                Text(editing.text.wrappedValue)
+                    .font(font(size))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { fullSizeTextWidth = $0 }
+                    .hidden()
+            }
+    }
+
+    private func font(_ size: CGFloat) -> Font {
+        .system(size: size, weight: weight)
+    }
+}
+
+/// Characters left, tucked in a capture band's corner as the limit gets close.
+struct BandCountdown: View {
+    let text: String
+
+    var body: some View {
+        if let remaining = MemoryText.countdown(for: text) {
+            Text("\(remaining)")
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.trailing, 14)
+                .padding(.bottom, 6)
+                .accessibilityLabel("\(remaining) characters left")
+        }
+    }
+}
+
 /// The subtle leading-edge darkening that gives every band its depth.
 struct BandDepthOverlay: View {
     var body: some View {

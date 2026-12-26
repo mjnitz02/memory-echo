@@ -97,6 +97,7 @@ struct AddShortTermMemorySheet: View {
                 onSubmit: add
             )
         )
+        .overlay(alignment: .bottomTrailing) { BandCountdown(text: title) }
         .opacity(trimmedTitle.isEmpty ? 0.6 : 1)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.easeInOut(duration: 0.25), value: effort)

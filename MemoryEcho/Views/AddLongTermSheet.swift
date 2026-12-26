@@ -80,6 +80,7 @@ struct AddLongTermSheet: View {
                 onSubmit: add
             )
         )
+        .overlay(alignment: .bottomTrailing) { BandCountdown(text: text) }
         .opacity(trimmed.isEmpty ? 0.6 : 1)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.easeInOut(duration: 0.25), value: highPriority)

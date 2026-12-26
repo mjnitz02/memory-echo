@@ -151,5 +151,8 @@ struct MemoriesWidget: Widget {
         .configurationDisplayName("Memories")
         .description("Your top memories, plus quick add.")
         .supportedFamilies([.systemLarge])
+        // The view pads itself; the system's margins on top would cost the bands
+        // the width a full-length title needs.
+        .contentMarginsDisabled()
     }
 }

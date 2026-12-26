@@ -133,37 +133,13 @@ struct LongTermBandRow: View {
                     .frame(width: 14)
                     .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
             }
-            text
-            Spacer(minLength: 0)
+            BandTitle(text: memory.text, size: 20, compactSize: 17, weight: .semibold, editing: textEditing)
         }
         .padding(.horizontal, 26)
         .frame(maxWidth: .infinity, minHeight: Tuning.bandMinHeight, alignment: .leading)
         .background {
             LongTermPalette.gradient(highPriority: memory.isHighPriority)
                 .overlay(BandDepthOverlay())
-        }
-    }
-
-    /// Inline-editable text (capture mode) or static text (list mode), styled
-    /// identically so the preview matches the real row exactly.
-    @ViewBuilder
-    private var text: some View {
-        if let textEditing {
-            TextField(textEditing.placeholder, text: textEditing.text, axis: .vertical)
-                .focused(textEditing.focus)
-                .submitLabel(.done)
-                .onSubmit { textEditing.onSubmit() }
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .lineLimit(2)
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
-        } else {
-            Text(memory.text)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
         }
     }
 }
