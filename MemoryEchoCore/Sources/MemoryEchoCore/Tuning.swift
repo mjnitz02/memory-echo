@@ -64,6 +64,15 @@ public enum Tuning {
     public static let longTermReviewIntervalChoices = [2, 3, 4, 7, 14]
     public static let defaultLongTermReviewIntervalDays = 4
 
+    // MARK: Memory text
+
+    /// The most characters a typed memory can hold. Set by the widget: about
+    /// this many fit on one line of a memory band at its smaller text size.
+    public static let memoryTextLimit = 50
+
+    /// The capture field starts counting down at this many characters left.
+    public static let memoryTextCountdownStart = 10
+
     // MARK: Today list layout
 
     /// Minimum height of a full-bleed memory band.

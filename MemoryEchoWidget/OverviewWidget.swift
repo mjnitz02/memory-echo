@@ -135,6 +135,9 @@ struct OverviewWidget: Widget {
         .configurationDisplayName("Overview")
         .description("Memories and echoes together, like the app at a glance.")
         .supportedFamilies(families)
+        // The view pads itself; the system's margins on top would cost the bands
+        // the width a full-length title needs.
+        .contentMarginsDisabled()
     }
 
     /// `.systemExtraLarge` is the landscape iPad size, which an iPhone never

@@ -91,10 +91,16 @@ struct ShortTermMemoryRow: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 16)
-            Text(memory.title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
+            // Always one line, since a full widget has no height for two. A
+            // longer title steps down to a smaller size before it truncates.
+            ViewThatFits(in: .horizontal) {
+                Text(memory.title).font(.system(size: 14, weight: .semibold))
+                Text(memory.title).font(.system(size: 11, weight: .semibold))
+                    // Slack for a title at the limit made of wide letters.
+                    .minimumScaleFactor(0.9)
+            }
+            .foregroundStyle(.white)
+            .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)

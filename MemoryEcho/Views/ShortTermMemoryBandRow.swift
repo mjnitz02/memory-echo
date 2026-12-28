@@ -39,9 +39,7 @@ struct ShortTermMemoryBandRow: View {
                 .frame(width: 28)
                 .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
 
-            title
-
-            Spacer(minLength: 0)
+            BandTitle(text: memory.title, size: 22, compactSize: 18, weight: .bold, editing: titleEditing)
 
             if nudging {
                 Image(systemName: "exclamationmark.circle.fill")
@@ -56,29 +54,6 @@ struct ShortTermMemoryBandRow: View {
         .background {
             ShortTermPalette.gradient(effort: memory.effort, daysRemaining: daysRemaining)
                 .overlay(BandDepthOverlay())
-        }
-    }
-
-    /// Inline-editable title (capture mode) or static title (list mode), styled
-    /// identically so the preview matches the real row exactly.
-    @ViewBuilder
-    private var title: some View {
-        if let titleEditing {
-            TextField(titleEditing.placeholder, text: titleEditing.text, axis: .vertical)
-                .focused(titleEditing.focus)
-                .submitLabel(.done)
-                .onSubmit { titleEditing.onSubmit() }
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .lineLimit(1)
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
-        } else {
-            Text(memory.title)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
         }
     }
 }
