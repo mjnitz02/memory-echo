@@ -20,7 +20,7 @@ dev = [
     "go-task-bin>=3.55.0",
     # prek, not pre-commit: a single Rust binary that reads the same
     # .pre-commit-config.yaml, with no virtualenv chain in the lock.
-    "prek>=0.6.1",
+    "prek>=0.6.2",
 ]
 
 [tool.uv]
